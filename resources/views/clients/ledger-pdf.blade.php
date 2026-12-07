@@ -47,6 +47,18 @@
             font-style: normal;
         }
         .bs-date { font-size: 7.5px; color: #888; display: block; margin-top: 1px; }
+        .avatar-circle {
+            width: 28px; height: 28px; border-radius: 50%;
+            display: inline-block; overflow: hidden;
+            vertical-align: middle; flex-shrink: 0;
+        }
+        .avatar-img { width: 28px; height: 28px; object-fit: cover; border-radius: 50%; display: block; }
+        .avatar-fallback {
+            width: 28px; height: 28px; border-radius: 50%;
+            background: linear-gradient(135deg,#6c757d,#495057);
+            color: #fff; display: table-cell; vertical-align: middle;
+            text-align: center; font-size: 7px; font-weight: 700; letter-spacing: -.3px;
+        }
         .stage-badge {
             display: inline-block; padding: 1px 5px; border-radius: 2px;
             font-size: 7.5px; font-weight: 700; text-transform: uppercase;
@@ -113,6 +125,7 @@
     <thead>
         <tr>
             <th style="width:13%">Date (AD / BS)</th>
+            <th style="width:5%"></th>
             <th>Description</th>
             <th class="c" style="width:6%">Pcs</th>
             <th class="r" style="width:12%">Debit (Rs.)</th>
@@ -133,6 +146,31 @@
                     <td>
                         {{ $order->order_date->format('d M Y') }}
                         <span class="bs-date">{{ NepaliDate::format($order->order_date) }}</span>
+                    </td>
+                    <td style="text-align:center;vertical-align:middle;padding:4px 3px">
+                        @php
+                            // Resolve an embeddable image src for DomPDF.
+                            // Uploaded photos: use absolute filesystem path.
+                            // External URLs (Facebook CDN): use the URL directly.
+                            $avatarSrc = null;
+                            if ($order->profile_photo_path) {
+                                $absPath = storage_path('app/public/' . $order->profile_photo_path);
+                                if (file_exists($absPath)) {
+                                    $avatarSrc = $absPath;
+                                }
+                            } elseif ($order->profile_picture_url) {
+                                $avatarSrc = $order->profile_picture_url;
+                            }
+                        @endphp
+                        @if($avatarSrc)
+                            <img src="{{ $avatarSrc }}" class="avatar-img" alt="">
+                        @else
+                            <div style="width:28px;height:28px;border-radius:50%;background:linear-gradient(135deg,#6c757d,#495057);display:table;margin:0 auto">
+                                <div style="display:table-cell;vertical-align:middle;text-align:center;color:#fff;font-size:7px;font-weight:700">
+                                    {{ $order->avatar_initials }}
+                                </div>
+                            </div>
+                        @endif
                     </td>
                     <td>
                         {{ $order->order_number }}
@@ -157,6 +195,7 @@
                         {{ $pmt->payment_date->format('d M Y') }}
                         <span class="bs-date">{{ NepaliDate::format($pmt->payment_date) }}</span>
                     </td>
+                    <td></td>
                     <td>
                         Payment received
                         @if($pmt->method_label !== '—') ({{ $pmt->method_label }})@endif
@@ -176,7 +215,7 @@
     </tbody>
     <tfoot>
         <tr class="totals">
-            <td colspan="2" style="text-align:right">Totals</td>
+            <td colspan="3" style="text-align:right">Totals</td>
             <td class="c">{{ $events->where('type','order')->sum(fn($e) => $e['order']->quantity) }}</td>
             <td class="r">{{ number_format($totalBilled, 2) }}</td>
             <td class="r c-green">{{ number_format($totalPaid, 2) }}</td>

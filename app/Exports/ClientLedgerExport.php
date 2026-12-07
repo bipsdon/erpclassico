@@ -87,6 +87,7 @@ class ClientLedgerExport implements
                     'date'        => $order->order_date->format('d M Y'),
                     'bs_date'     => $bsDate,
                     'type'        => 'Order',
+                    'avatar'      => $order->avatar_initials,
                     'description' => $order->order_number
                                      . ($order->whatsapp_order_id ? ' · ' . $order->whatsapp_order_id : ''),
                     'stage'       => $order->stage_label,
@@ -108,6 +109,7 @@ class ClientLedgerExport implements
                     'date'        => $pmt->payment_date->format('d M Y'),
                     'bs_date'     => $bsDate,
                     'type'        => 'Payment',
+                    'avatar'      => '',
                     'description' => $desc,
                     'stage'       => '',
                     'delivered'   => '',
@@ -124,6 +126,7 @@ class ClientLedgerExport implements
             'date'        => '',
             'bs_date'     => '',
             'type'        => '',
+            'avatar'      => '',
             'description' => 'TOTAL',
             'stage'       => '',
             'delivered'   => '',
@@ -138,7 +141,7 @@ class ClientLedgerExport implements
 
     public function headings(): array
     {
-        return ['Date (AD)', 'Date (BS)', 'Type', 'Description', 'Stage', 'Delivered', 'Pieces', 'Debit (Rs.)', 'Credit (Rs.)', 'Balance (Rs.)'];
+        return ['Date (AD)', 'Date (BS)', 'Type', 'Avatar', 'Description', 'Stage', 'Delivered', 'Pieces', 'Debit (Rs.)', 'Credit (Rs.)', 'Balance (Rs.)'];
     }
 
     public function title(): string
@@ -164,13 +167,13 @@ class ClientLedgerExport implements
             'H' => ['alignment' => ['horizontal' => Alignment::HORIZONTAL_RIGHT]],
             'I' => ['alignment' => ['horizontal' => Alignment::HORIZONTAL_RIGHT]],
             'J' => ['alignment' => ['horizontal' => Alignment::HORIZONTAL_RIGHT]],
-            'G' => ['alignment' => ['horizontal' => Alignment::HORIZONTAL_RIGHT]],
+            'K' => ['alignment' => ['horizontal' => Alignment::HORIZONTAL_RIGHT]],
         ];
     }
 
     public function columnWidths(): array
     {
-        return ['A' => 14, 'B' => 16, 'C' => 10, 'D' => 38, 'E' => 14, 'F' => 14, 'G' => 8, 'H' => 14, 'I' => 14, 'J' => 16];
+        return ['A' => 14, 'B' => 16, 'C' => 10, 'D' => 7, 'E' => 36, 'F' => 14, 'G' => 14, 'H' => 8, 'I' => 14, 'J' => 14, 'K' => 16];
     }
 
     public function properties(): array
@@ -202,8 +205,8 @@ class ClientLedgerExport implements
                     . '   |   ' . $balLabel
                 );
 
-                $sheet->mergeCells('A1:J1');
-                $sheet->mergeCells('A2:J2');
+                $sheet->mergeCells('A1:K1');
+                $sheet->mergeCells('A2:K2');
 
                 $sheet->getStyle('A1')->applyFromArray([
                     'font' => ['bold' => true, 'size' => 13, 'color' => ['argb' => 'FF1E3A5F']],

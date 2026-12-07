@@ -206,20 +206,29 @@
                                     <span class="bs-date">{{ NepaliDate::format($order->order_date) }}</span>
                                 </td>
                                 <td>
-                                    <a href="{{ route('orders.show', $order) }}"
-                                       class="text-decoration-none fw-semibold text-dark">
-                                        {{ $order->order_number }}
-                                    </a>
-                                    @if($order->whatsapp_order_id)
-                                        <span class="text-muted ms-1" style="font-size:.75rem">
-                                            <i class="bi bi-whatsapp text-success"></i> {{ $order->whatsapp_order_id }}
-                                        </span>
-                                    @endif
-                                    <span class="badge ms-1 bg-{{ match($order->stage) {
-                                        'delivered' => 'success', 'ready' => 'info',
-                                        'design' => 'primary', 'print' => 'warning',
-                                        'sew' => 'secondary', default => 'light text-dark'
-                                    } }}" style="font-size:.68rem">{{ $order->stage_label }}</span>
+                                    <div class="d-flex align-items-center gap-2">
+                                        <x-order-avatar
+                                            :url="$order->photo_url"
+                                            :initials="$order->avatar_initials"
+                                            :size="32"
+                                            fontSize=".65rem" />
+                                        <div class="min-w-0">
+                                            <a href="{{ route('orders.show', $order) }}"
+                                               class="text-decoration-none fw-semibold text-dark">
+                                                {{ $order->order_number }}
+                                            </a>
+                                            @if($order->whatsapp_order_id)
+                                                <span class="text-muted ms-1" style="font-size:.75rem">
+                                                    <i class="bi bi-whatsapp text-success"></i> {{ $order->whatsapp_order_id }}
+                                                </span>
+                                            @endif
+                                            <span class="badge ms-1 bg-{{ match($order->stage) {
+                                                'delivered' => 'success', 'ready' => 'info',
+                                                'design' => 'primary', 'print' => 'warning',
+                                                'sew' => 'secondary', default => 'light text-dark'
+                                            } }}" style="font-size:.68rem">{{ $order->stage_label }}</span>
+                                        </div>
+                                    </div>
                                 </td>
                                 <td class="text-center text-muted small">{{ $order->quantity ?: '—' }}</td>
                                 <td class="text-end fw-semibold">{{ $debit > 0 ? number_format($debit, 2) : '—' }}</td>
