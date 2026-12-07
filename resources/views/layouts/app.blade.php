@@ -342,6 +342,12 @@
                     </li>
                     <li><span class="nav-section">Clients & Billing</span></li>
                     <li class="nav-item">
+                        <a href="{{ route('billing.dashboard') }}"
+                           class="nav-link {{ request()->routeIs('billing.dashboard') ? 'active' : '' }}">
+                            <i class="bi bi-graph-up-arrow"></i> Billing Overview
+                        </a>
+                    </li>
+                    <li class="nav-item">
                         <a href="{{ route('clients.index') }}"
                            class="nav-link {{ request()->routeIs('clients.*') ? 'active' : '' }}">
                             <i class="bi bi-person-lines-fill"></i> Clients
@@ -349,7 +355,7 @@
                     </li>
                     <li class="nav-item">
                         <a href="{{ route('billing.index') }}"
-                           class="nav-link {{ request()->routeIs('billing.*') ? 'active' : '' }}">
+                           class="nav-link {{ request()->routeIs('billing.*') && !request()->routeIs('billing.dashboard') ? 'active' : '' }}">
                             <i class="bi bi-receipt-cutoff"></i> Custom Bill
                         </a>
                     </li>

@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Auth\LoginController;
+use App\Http\Controllers\BillingDashboardController;
 use App\Http\Controllers\BillController;
 use App\Http\Controllers\ClientController;
 use App\Http\Controllers\ClientPaymentController;
@@ -256,6 +257,7 @@ Route::middleware('auth')->group(function () {
 
     // ─── Custom Bill Generator (pipeline manager only) ────────
     Route::middleware('role:pipeline_manager')->group(function () {
+        Route::get('/billing/dashboard',               [BillingDashboardController::class, 'index'])->name('billing.dashboard');
         Route::get('/billing',                              [CustomBillController::class, 'index'])  ->name('billing.index');
         Route::get('/billing/new',                         [CustomBillController::class, 'create']) ->name('billing.custom.create');
         Route::post('/billing',                            [CustomBillController::class, 'store'])  ->name('billing.custom.store');
