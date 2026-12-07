@@ -36,6 +36,7 @@
             text-align: left;
         }
         table.ledger th.r, table.ledger td.r { text-align: right; }
+        table.ledger th.c, table.ledger td.c { text-align: center; }
         table.ledger td { padding: 5px 7px; border-bottom: 1px solid #e9ecef; font-size: 9px; vertical-align: top; }
         table.ledger tr.row-order:nth-child(even) td  { background: #fafafa; }
         table.ledger tr.row-payment td { background: #f0fdf4; font-style: italic; color: #166534; }
@@ -45,6 +46,7 @@
             border-top: 2px solid #1e3a5f; font-size: 9.5px;
             font-style: normal;
         }
+        .bs-date { font-size: 7.5px; color: #888; display: block; margin-top: 1px; }
         .stage-badge {
             display: inline-block; padding: 1px 5px; border-radius: 2px;
             font-size: 7.5px; font-weight: 700; text-transform: uppercase;
@@ -103,17 +105,19 @@
     </div>
 </div>
 
+@php use App\Helpers\NepaliDate; @endphp
 {{-- ── Statement table ─────────────────────────────────── --}}
 <div class="section-title">Account Statement</div>
 
 <table class="ledger">
     <thead>
         <tr>
-            <th style="width:9%">Date</th>
+            <th style="width:13%">Date (AD / BS)</th>
             <th>Description</th>
-            <th class="r" style="width:13%">Debit (Rs.)</th>
-            <th class="r" style="width:13%">Credit (Rs.)</th>
-            <th class="r" style="width:14%">Balance (Rs.)</th>
+            <th class="c" style="width:6%">Pcs</th>
+            <th class="r" style="width:12%">Debit (Rs.)</th>
+            <th class="r" style="width:12%">Credit (Rs.)</th>
+            <th class="r" style="width:13%">Balance (Rs.)</th>
         </tr>
     </thead>
     <tbody>
@@ -126,20 +130,21 @@
                     $stageClass = 's-' . $order->stage;
                 @endphp
                 <tr class="row-order">
-                    <td>{{ $order->order_date->format('d M Y') }}</td>
+                    <td>
+                        {{ $order->order_date->format('d M Y') }}
+                        <span class="bs-date">{{ NepaliDate::format($order->order_date) }}</span>
+                    </td>
                     <td>
                         {{ $order->order_number }}
-                        @if($order->whatsapp_order_id)
-                            &nbsp;· {{ $order->whatsapp_order_id }}
-                        @endif
+                        @if($order->whatsapp_order_id) &nbsp;· {{ $order->whatsapp_order_id }} @endif
                         &nbsp;<span class="stage-badge {{ $stageClass }}">{{ $order->stage_label }}</span>
                     </td>
+                    <td class="c">{{ $order->quantity ?: '—' }}</td>
                     <td class="r">{{ $debit > 0 ? number_format($debit, 2) : '—' }}</td>
                     <td class="r">—</td>
                     <td class="r {{ $runBal < 0 ? 'bal-credit' : ($runBal > 0 ? 'bal-due' : 'bal-zero') }}">
                         @if($runBal < 0)({{ number_format(abs($runBal), 2) }})
-                        @else {{ number_format($runBal, 2) }}
-                        @endif
+                        @else {{ number_format($runBal, 2) }} @endif
                     </td>
                 </tr>
             @else
@@ -148,19 +153,22 @@
                     $runBal = $event['running_balance'];
                 @endphp
                 <tr class="row-payment">
-                    <td>{{ $pmt->payment_date->format('d M Y') }}</td>
+                    <td>
+                        {{ $pmt->payment_date->format('d M Y') }}
+                        <span class="bs-date">{{ NepaliDate::format($pmt->payment_date) }}</span>
+                    </td>
                     <td>
                         Payment received
                         @if($pmt->method_label !== '—') ({{ $pmt->method_label }})@endif
                         @if($pmt->reference) · Ref: {{ $pmt->reference }}@endif
                         @if($pmt->notes)<br><span style="font-size:8px">{{ $pmt->notes }}</span>@endif
                     </td>
+                    <td class="c">—</td>
                     <td class="r">—</td>
                     <td class="r">{{ number_format($pmt->amount, 2) }}</td>
                     <td class="r {{ $runBal < 0 ? 'bal-credit' : ($runBal > 0 ? 'bal-due' : 'bal-zero') }}">
                         @if($runBal < 0)({{ number_format(abs($runBal), 2) }})
-                        @else {{ number_format($runBal, 2) }}
-                        @endif
+                        @else {{ number_format($runBal, 2) }} @endif
                     </td>
                 </tr>
             @endif
@@ -169,12 +177,12 @@
     <tfoot>
         <tr class="totals">
             <td colspan="2" style="text-align:right">Totals</td>
+            <td class="c">{{ $events->where('type','order')->sum(fn($e) => $e['order']->quantity) }}</td>
             <td class="r">{{ number_format($totalBilled, 2) }}</td>
             <td class="r c-green">{{ number_format($totalPaid, 2) }}</td>
             <td class="r {{ $netBalance < 0 ? 'bal-credit' : ($netBalance > 0 ? 'bal-due' : 'bal-zero') }}">
                 @if($netBalance < 0)({{ number_format(abs($netBalance), 2) }}) CR
-                @else {{ number_format($netBalance, 2) }}
-                @endif
+                @else {{ number_format($netBalance, 2) }} @endif
             </td>
         </tr>
     </tfoot>

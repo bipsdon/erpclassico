@@ -5,18 +5,20 @@
     <small class="text-muted fw-normal ms-2" style="font-size:.8rem">Client Ledger</small>
 @endsection
 
+@php use App\Helpers\NepaliDate; @endphp
+
 @push('styles')
 <style>
     @media print {
         .no-print { display: none !important; }
         .card { box-shadow: none !important; border: 1px solid #dee2e6 !important; }
     }
-    .bal-due    { color: #dc3545; font-weight: 600; }   /* client owes us */
-    .bal-credit { color: #198754; font-weight: 600; }   /* client is in credit */
+    .bal-due    { color: #dc3545; font-weight: 600; }
+    .bal-credit { color: #198754; font-weight: 600; }
     .bal-zero   { color: #6c757d; }
-    tr.row-payment td { background: #f0fdf4 !important; }
-    tr.row-payment td { font-style: italic; color: #166534; }
+    tr.row-payment td { background: #f0fdf4 !important; font-style: italic; color: #166534; }
     tr.row-payment .credit-amt { font-style: normal; font-weight: 600; color: #166534; }
+    .bs-date { font-size: .72rem; color: #6c757d; display: block; }
 </style>
 @endpush
 
@@ -79,18 +81,24 @@
                     </div>
                     <div class="col-3">
                         <div class="border rounded-2 p-2">
-                            <div class="fw-bold text-dark fs-5">Rs. {{ number_format($totalBilled, 2) }}</div>
+                            <div class="fw-bold text-secondary fs-5">{{ number_format($totalPieces) }}</div>
+                            <div class="text-muted small">Total Pieces</div>
+                        </div>
+                    </div>
+                    <div class="col-3">
+                        <div class="border rounded-2 p-2">
+                            <div class="fw-bold text-dark" style="font-size:.95rem">Rs. {{ number_format($totalBilled, 2) }}</div>
                             <div class="text-muted small">Total Billed</div>
                         </div>
                     </div>
                     <div class="col-3">
                         <div class="border rounded-2 p-2">
-                            <div class="fw-bold text-success fs-5">Rs. {{ number_format($totalPaid, 2) }}</div>
+                            <div class="fw-bold text-success" style="font-size:.95rem">Rs. {{ number_format($totalPaid, 2) }}</div>
                             <div class="text-muted small">Total Paid</div>
                         </div>
                     </div>
-                    <div class="col-3">
-                        <div class="border rounded-2 p-2">
+                    <div class="col-6 offset-6">
+                        <div class="border rounded-2 p-2 {{ $netBalance < 0 ? 'border-success bg-light' : ($netBalance > 0 ? 'border-danger' : '') }}">
                             @if($netBalance < 0)
                                 <div class="fw-bold bal-credit fs-5">Rs. {{ number_format(abs($netBalance), 2) }}</div>
                                 <div class="text-muted small">In Credit</div>
@@ -113,10 +121,62 @@
 {{-- ── LEFT: Ledger ─────────────────────────────────────── --}}
 <div class="col-12 col-xl-8">
 
+    {{-- Month filter ------------------------------------------------}}
+    @if($bsMonthOptions->count() > 1)
+    <div class="card border-0 shadow-sm mb-3 no-print">
+        <div class="card-body py-2">
+            <form method="GET" action="{{ route('clients.show', $client) }}" class="d-flex align-items-center gap-2 flex-wrap">
+                <i class="bi bi-funnel text-primary"></i>
+                <span class="fw-semibold small">Filter by BS Month:</span>
+                <select name="month" class="form-select form-select-sm" style="width:auto"
+                        onchange="this.form.submit()">
+                    <option value="">— All months —</option>
+                    @foreach($bsMonthOptions as $key => $label)
+                        <option value="{{ $key }}" {{ $filterMonth === $key ? 'selected' : '' }}>
+                            {{ $label }}
+                        </option>
+                    @endforeach
+                </select>
+                @if($filterMonth)
+                    <a href="{{ route('clients.show', $client) }}" class="btn btn-sm btn-outline-secondary">
+                        <i class="bi bi-x"></i> Clear
+                    </a>
+                @endif
+
+                {{-- Month summary chips when filtered --}}
+                @if($filterMonth)
+                    <div class="ms-auto d-flex gap-2 flex-wrap">
+                        <span class="badge bg-primary">{{ number_format($monthPieces) }} pcs</span>
+                        <span class="badge bg-secondary">Rs. {{ number_format($monthBilled, 2) }} billed</span>
+                        <span class="badge bg-success">Rs. {{ number_format($monthPaid, 2) }} paid</span>
+                        @php $ob = $openingBalance; @endphp
+                        <span class="badge {{ $ob < 0 ? 'bg-success' : ($ob > 0 ? 'bg-danger' : 'bg-secondary') }}">
+                            Opening: Rs. {{ number_format(abs($ob), 2) }}{{ $ob < 0 ? ' CR' : '' }}
+                        </span>
+                    </div>
+                @endif
+            </form>
+        </div>
+    </div>
+    @endif
+
     <div class="card border-0 shadow-sm mb-4">
-        <div class="card-header bg-white py-3 fw-semibold">
-            <i class="bi bi-journal-text me-2 text-primary"></i>Account Statement
-            <small class="text-muted fw-normal ms-2">chronological — debit/credit running balance</small>
+        <div class="card-header bg-white py-3 fw-semibold d-flex align-items-center justify-content-between">
+            <span>
+                <i class="bi bi-journal-text me-2 text-primary"></i>Account Statement
+                @if($filterMonth)
+                    <span class="badge bg-primary ms-2">{{ $bsMonthOptions[$filterMonth] ?? $filterMonth }}</span>
+                @endif
+            </span>
+            @if($filterMonth)
+                <small class="text-muted fw-normal">
+                    Opening balance: <span class="{{ $openingBalance < 0 ? 'bal-credit' : ($openingBalance > 0 ? 'bal-due' : 'bal-zero') }}">
+                        @if($openingBalance < 0)(Rs. {{ number_format(abs($openingBalance), 2) }})
+                        @else Rs. {{ number_format($openingBalance, 2) }}
+                        @endif
+                    </span>
+                </small>
+            @endif
         </div>
         <div class="table-responsive">
             <table class="table table-sm align-middle mb-0">
@@ -124,14 +184,15 @@
                     <tr>
                         <th>Date</th>
                         <th>Description</th>
+                        <th class="text-center">Pcs</th>
                         <th class="text-end">Debit (Rs.)</th>
                         <th class="text-end">Credit (Rs.)</th>
                         <th class="text-end">Balance (Rs.)</th>
-                        <th class="no-print text-center" style="width:80px">Bill</th>
+                        <th class="no-print text-center" style="width:60px">Bill</th>
                     </tr>
                 </thead>
                 <tbody>
-                    @forelse($events as $event)
+                    @forelse($filteredEvents as $event)
                         @if($event['type'] === 'order')
                             @php
                                 $order  = $event['order'];
@@ -140,14 +201,17 @@
                                 $runBal = $event['running_balance'];
                             @endphp
                             <tr class="row-order">
-                                <td class="text-nowrap">{{ $order->order_date->format('d M Y') }}</td>
+                                <td class="text-nowrap">
+                                    {{ $order->order_date->format('d M Y') }}
+                                    <span class="bs-date">{{ NepaliDate::format($order->order_date) }}</span>
+                                </td>
                                 <td>
                                     <a href="{{ route('orders.show', $order) }}"
                                        class="text-decoration-none fw-semibold text-dark">
                                         {{ $order->order_number }}
                                     </a>
                                     @if($order->whatsapp_order_id)
-                                        <span class="text-muted ms-1" style="font-size:.78rem">
+                                        <span class="text-muted ms-1" style="font-size:.75rem">
                                             <i class="bi bi-whatsapp text-success"></i> {{ $order->whatsapp_order_id }}
                                         </span>
                                     @endif
@@ -155,19 +219,14 @@
                                         'delivered' => 'success', 'ready' => 'info',
                                         'design' => 'primary', 'print' => 'warning',
                                         'sew' => 'secondary', default => 'light text-dark'
-                                    } }}" style="font-size:.7rem">{{ $order->stage_label }}</span>
+                                    } }}" style="font-size:.68rem">{{ $order->stage_label }}</span>
                                 </td>
-                                <td class="text-end fw-semibold">
-                                    {{ $debit > 0 ? number_format($debit, 2) : '—' }}
-                                </td>
+                                <td class="text-center text-muted small">{{ $order->quantity ?: '—' }}</td>
+                                <td class="text-end fw-semibold">{{ $debit > 0 ? number_format($debit, 2) : '—' }}</td>
                                 <td class="text-end text-muted">—</td>
-                                <td class="text-end fw-semibold
-                                    {{ $runBal < 0 ? 'bal-credit' : ($runBal > 0 ? 'bal-due' : 'bal-zero') }}">
-                                    @if($runBal < 0)
-                                        ({{ number_format(abs($runBal), 2) }})
-                                    @else
-                                        {{ number_format($runBal, 2) }}
-                                    @endif
+                                <td class="text-end fw-semibold {{ $runBal < 0 ? 'bal-credit' : ($runBal > 0 ? 'bal-due' : 'bal-zero') }}">
+                                    @if($runBal < 0)({{ number_format(abs($runBal), 2) }})
+                                    @else {{ number_format($runBal, 2) }} @endif
                                 </td>
                                 <td class="no-print text-center">
                                     <button class="btn btn-sm btn-outline-primary py-0"
@@ -178,33 +237,30 @@
                                 </td>
                             </tr>
                         @else
-                            @php
-                                $pmt    = $event['payment'];
-                                $runBal = $event['running_balance'];
-                            @endphp
+                            @php $pmt = $event['payment']; $runBal = $event['running_balance']; @endphp
                             <tr class="row-payment">
-                                <td class="text-nowrap">{{ $pmt->payment_date->format('d M Y') }}</td>
+                                <td class="text-nowrap">
+                                    {{ $pmt->payment_date->format('d M Y') }}
+                                    <span class="bs-date">{{ NepaliDate::format($pmt->payment_date) }}</span>
+                                </td>
                                 <td>
                                     <i class="bi bi-cash-coin me-1"></i>Payment received
                                     @if($pmt->method_label !== '—')
-                                        <span class="text-muted small">({{ $pmt->method_label }})</span>
+                                        <span class="small">({{ $pmt->method_label }})</span>
                                     @endif
                                     @if($pmt->reference)
-                                        <span class="text-muted small">· Ref: {{ $pmt->reference }}</span>
+                                        <span class="small">· {{ $pmt->reference }}</span>
                                     @endif
                                     @if($pmt->notes)
-                                        <div class="text-muted" style="font-size:.78rem">{{ $pmt->notes }}</div>
+                                        <div style="font-size:.75rem">{{ $pmt->notes }}</div>
                                     @endif
                                 </td>
+                                <td class="text-center text-muted">—</td>
                                 <td class="text-end text-muted">—</td>
                                 <td class="text-end credit-amt">{{ number_format($pmt->amount, 2) }}</td>
-                                <td class="text-end fw-semibold
-                                    {{ $runBal < 0 ? 'bal-credit' : ($runBal > 0 ? 'bal-due' : 'bal-zero') }}">
-                                    @if($runBal < 0)
-                                        ({{ number_format(abs($runBal), 2) }})
-                                    @else
-                                        {{ number_format($runBal, 2) }}
-                                    @endif
+                                <td class="text-end fw-semibold {{ $runBal < 0 ? 'bal-credit' : ($runBal > 0 ? 'bal-due' : 'bal-zero') }}">
+                                    @if($runBal < 0)({{ number_format(abs($runBal), 2) }})
+                                    @else {{ number_format($runBal, 2) }} @endif
                                 </td>
                                 <td class="no-print text-center">
                                     <form method="POST"
@@ -220,22 +276,31 @@
                         @endif
                     @empty
                         <tr>
-                            <td colspan="6" class="text-center text-muted py-5">No transactions yet.</td>
+                            <td colspan="7" class="text-center text-muted py-5">
+                                No transactions {{ $filterMonth ? 'in ' . ($bsMonthOptions[$filterMonth] ?? $filterMonth) : 'yet' }}.
+                            </td>
                         </tr>
                     @endforelse
                 </tbody>
-                @if($events->count() > 0)
+                @if($filteredEvents->count() > 0)
                 <tfoot class="table-light fw-semibold">
                     <tr>
-                        <td colspan="2" class="text-end">Totals</td>
-                        <td class="text-end">{{ number_format($totalBilled, 2) }}</td>
-                        <td class="text-end text-success">{{ number_format($totalPaid, 2) }}</td>
+                        <td colspan="2" class="text-end">
+                            {{ $filterMonth ? 'Month Totals' : 'Totals' }}
+                        </td>
+                        <td class="text-center">
+                            {{ number_format($filteredEvents->where('type','order')->sum(fn($e)=>$e['order']->quantity)) }}
+                        </td>
+                        <td class="text-end">
+                            {{ number_format($filteredEvents->sum('debit'), 2) }}
+                        </td>
+                        <td class="text-end text-success">
+                            {{ number_format($filteredEvents->sum('credit'), 2) }}
+                        </td>
                         <td class="text-end {{ $netBalance < 0 ? 'bal-credit' : ($netBalance > 0 ? 'bal-due' : 'bal-zero') }}">
-                            @if($netBalance < 0)
-                                ({{ number_format(abs($netBalance), 2) }}) <small class="fw-normal text-muted">credit</small>
-                            @else
-                                {{ number_format($netBalance, 2) }}
-                            @endif
+                            @php $finalBal = $filteredEvents->last()['running_balance'] ?? 0; @endphp
+                            @if($finalBal < 0)({{ number_format(abs($finalBal), 2) }}) <small class="fw-normal">CR</small>
+                            @else {{ number_format($finalBal, 2) }} @endif
                         </td>
                         <td class="no-print"></td>
                     </tr>
@@ -246,10 +311,11 @@
     </div>
 
     {{-- Legend --}}
-    <div class="d-flex gap-3 mb-3 text-muted no-print" style="font-size:.8rem">
-        <span><span class="badge bg-light text-dark border me-1">White rows</span> Orders (debit)</span>
-        <span><span class="badge me-1" style="background:#f0fdf4;color:#166534;border:1px solid #bbf7d0">Green rows</span> Payments (credit)</span>
-        <span class="ms-2"><strong>(amount)</strong> = negative balance / client in credit</span>
+    <div class="d-flex gap-3 mb-3 text-muted no-print" style="font-size:.78rem">
+        <span><span class="badge bg-light text-dark border me-1">White</span> Orders (debit)</span>
+        <span><span class="badge me-1" style="background:#f0fdf4;color:#166534;border:1px solid #bbf7d0">Green</span> Payments (credit)</span>
+        <span><strong>(amount)</strong> = client in credit</span>
+        <span><i class="bi bi-calendar2 me-1"></i>Dates shown as AD + BS (Bikram Sambat)</span>
     </div>
 
 </div>

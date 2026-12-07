@@ -2,6 +2,7 @@
 
 namespace App\Exports;
 
+use App\Helpers\NepaliDate;
 use App\Models\Client;
 use Illuminate\Support\Collection;
 use Maatwebsite\Excel\Concerns\FromCollection;
@@ -30,6 +31,7 @@ class ClientLedgerExport implements
     private float $totalBilled;
     private float $totalPaid;
     private float $netBalance;
+    private int   $totalPieces;
     private int   $dataRowCount;
 
     public function __construct(private readonly Client $client)
@@ -37,11 +39,11 @@ class ClientLedgerExport implements
         $orders   = $client->orders()->with(['bill', 'stageLogs'])->orderBy('order_date')->orderBy('id')->get();
         $payments = $client->payments()->orderBy('payment_date')->orderBy('id')->get();
 
-        $this->totalBilled = $orders->sum(fn ($o) => optional($o->bill)->amount ?? 0);
-        $this->totalPaid   = $payments->sum('amount');
-        $this->netBalance  = $this->totalBilled - $this->totalPaid;
+        $this->totalBilled  = $orders->sum(fn ($o) => optional($o->bill)->amount ?? 0);
+        $this->totalPaid    = $payments->sum('amount');
+        $this->netBalance   = $this->totalBilled - $this->totalPaid;
+        $this->totalPieces  = $orders->sum('quantity');
 
-        // Build the same chronological event stream
         $raw = collect();
         foreach ($orders as $order) {
             $raw->push([
@@ -80,13 +82,16 @@ class ClientLedgerExport implements
                 $order  = $event['order'];
                 $runBal = $event['running_balance'];
                 $deliveredLog = $order->stageLogs->first(fn ($l) => $l->to_stage === 'delivered');
+                $bsDate = NepaliDate::format($order->order_date);
                 return [
                     'date'        => $order->order_date->format('d M Y'),
+                    'bs_date'     => $bsDate,
                     'type'        => 'Order',
                     'description' => $order->order_number
                                      . ($order->whatsapp_order_id ? ' · ' . $order->whatsapp_order_id : ''),
                     'stage'       => $order->stage_label,
                     'delivered'   => $deliveredLog?->created_at?->format('d M Y') ?? '',
+                    'pieces'      => $order->quantity ?: '',
                     'debit'       => $event['debit'] > 0 ? $event['debit'] : '',
                     'credit'      => '',
                     'balance'     => $runBal,
@@ -94,16 +99,19 @@ class ClientLedgerExport implements
             } else {
                 $pmt    = $event['payment'];
                 $runBal = $event['running_balance'];
+                $bsDate = NepaliDate::format($pmt->payment_date);
                 $desc   = 'Payment received';
                 if ($pmt->method_label !== '—') $desc .= ' (' . $pmt->method_label . ')';
                 if ($pmt->reference)             $desc .= ' · Ref: ' . $pmt->reference;
                 if ($pmt->notes)                 $desc .= ' — ' . $pmt->notes;
                 return [
                     'date'        => $pmt->payment_date->format('d M Y'),
+                    'bs_date'     => $bsDate,
                     'type'        => 'Payment',
                     'description' => $desc,
                     'stage'       => '',
                     'delivered'   => '',
+                    'pieces'      => '',
                     'debit'       => '',
                     'credit'      => $pmt->amount,
                     'balance'     => $runBal,
@@ -114,10 +122,12 @@ class ClientLedgerExport implements
         // Totals row
         $rows->push([
             'date'        => '',
+            'bs_date'     => '',
             'type'        => '',
             'description' => 'TOTAL',
             'stage'       => '',
             'delivered'   => '',
+            'pieces'      => $this->totalPieces,
             'debit'       => $this->totalBilled,
             'credit'      => $this->totalPaid,
             'balance'     => $this->netBalance,
@@ -128,7 +138,7 @@ class ClientLedgerExport implements
 
     public function headings(): array
     {
-        return ['Date', 'Type', 'Description', 'Stage', 'Delivered', 'Debit (Rs.)', 'Credit (Rs.)', 'Balance (Rs.)'];
+        return ['Date (AD)', 'Date (BS)', 'Type', 'Description', 'Stage', 'Delivered', 'Pieces', 'Debit (Rs.)', 'Credit (Rs.)', 'Balance (Rs.)'];
     }
 
     public function title(): string
@@ -138,32 +148,29 @@ class ClientLedgerExport implements
 
     public function styles(Worksheet $sheet): array
     {
-        $lastRow = $this->dataRowCount + 2 + 2; // 2 header rows inserted by AfterSheet + 1 heading row + data
-
-        $headerStyle = [
-            'font' => ['bold' => true, 'color' => ['argb' => 'FFFFFFFF']],
-            'fill' => ['fillType' => Fill::FILL_SOLID, 'startColor' => ['argb' => 'FF1E3A5F']],
-            'alignment' => ['horizontal' => Alignment::HORIZONTAL_CENTER],
-        ];
-        $totalsStyle = [
-            'font' => ['bold' => true],
-            'fill' => ['fillType' => Fill::FILL_SOLID, 'startColor' => ['argb' => 'FFEEF2FF']],
-            'borders' => ['top' => ['borderStyle' => Border::BORDER_MEDIUM]],
-        ];
-        $numberStyle = ['alignment' => ['horizontal' => Alignment::HORIZONTAL_RIGHT]];
+        $lastRow = $this->dataRowCount + 2 + 2;
 
         return [
-            3        => $headerStyle,  // heading row is row 3 after AfterSheet inserts 2 rows
-            $lastRow => $totalsStyle,
-            'F'      => $numberStyle,
-            'G'      => $numberStyle,
-            'H'      => $numberStyle,
+            3        => [
+                'font' => ['bold' => true, 'color' => ['argb' => 'FFFFFFFF']],
+                'fill' => ['fillType' => Fill::FILL_SOLID, 'startColor' => ['argb' => 'FF1E3A5F']],
+                'alignment' => ['horizontal' => Alignment::HORIZONTAL_CENTER],
+            ],
+            $lastRow => [
+                'font' => ['bold' => true],
+                'fill' => ['fillType' => Fill::FILL_SOLID, 'startColor' => ['argb' => 'FFEEF2FF']],
+                'borders' => ['top' => ['borderStyle' => Border::BORDER_MEDIUM]],
+            ],
+            'H' => ['alignment' => ['horizontal' => Alignment::HORIZONTAL_RIGHT]],
+            'I' => ['alignment' => ['horizontal' => Alignment::HORIZONTAL_RIGHT]],
+            'J' => ['alignment' => ['horizontal' => Alignment::HORIZONTAL_RIGHT]],
+            'G' => ['alignment' => ['horizontal' => Alignment::HORIZONTAL_RIGHT]],
         ];
     }
 
     public function columnWidths(): array
     {
-        return ['A' => 14, 'B' => 10, 'C' => 40, 'D' => 14, 'E' => 14, 'F' => 14, 'G' => 14, 'H' => 16];
+        return ['A' => 14, 'B' => 16, 'C' => 10, 'D' => 38, 'E' => 14, 'F' => 14, 'G' => 8, 'H' => 14, 'I' => 14, 'J' => 16];
     }
 
     public function properties(): array
@@ -195,8 +202,8 @@ class ClientLedgerExport implements
                     . '   |   ' . $balLabel
                 );
 
-                $sheet->mergeCells('A1:H1');
-                $sheet->mergeCells('A2:H2');
+                $sheet->mergeCells('A1:J1');
+                $sheet->mergeCells('A2:J2');
 
                 $sheet->getStyle('A1')->applyFromArray([
                     'font' => ['bold' => true, 'size' => 13, 'color' => ['argb' => 'FF1E3A5F']],

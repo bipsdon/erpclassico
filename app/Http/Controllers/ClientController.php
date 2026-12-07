@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Exports\ClientLedgerExport;
+use App\Helpers\NepaliDate;
 use App\Models\Client;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\RedirectResponse;
@@ -43,7 +44,7 @@ class ClientController extends Controller
             ->with('success', 'Client "' . $client->name . '" created.');
     }
 
-    public function show(Client $client): View
+    public function show(Client $client, Request $request): View
     {
         $orders = $client->orders()
             ->with(['bill', 'stageLogs'])
@@ -59,18 +60,35 @@ class ClientController extends Controller
 
         $totalBilled  = $orders->sum(fn ($o) => optional($o->bill)->amount ?? 0);
         $totalPaid    = $payments->sum('amount');
-        $netBalance   = $totalBilled - $totalPaid;   // negative = client is in credit
+        $netBalance   = $totalBilled - $totalPaid;
+        $totalPieces  = $orders->sum('quantity');
 
-        // Build a chronological event stream for the running-balance ledger.
-        // Each event is either a debit (order billed) or a credit (payment received).
+        // ── Build BS month options for the filter dropdown ────
+        // Collect all unique BS months that have at least one event
+        $bsMonthKeys = collect();
+        foreach ($orders as $o) {
+            $bsMonthKeys->push(NepaliDate::monthKey($o->order_date));
+        }
+        foreach ($payments as $p) {
+            $bsMonthKeys->push(NepaliDate::monthKey($p->payment_date));
+        }
+        // Sort chronologically (the YYYY-MM key sorts correctly as a string)
+        $bsMonthOptions = $bsMonthKeys->unique()->sort()->values()
+            ->mapWithKeys(fn ($k) => [$k => NepaliDate::monthLabel($k)]);
+
+        // ── Active filter ─────────────────────────────────────
+        $filterMonth = $request->input('month'); // e.g. "2082-03"
+
+        // ── Build chronological event stream ──────────────────
         $events = collect();
 
         foreach ($orders as $order) {
             $amount = optional($order->bill)->amount ?? 0;
+            $bsKey  = NepaliDate::monthKey($order->order_date);
             $events->push([
                 'type'          => 'order',
-                'date'          => $order->order_date,
                 'sort_key'      => $order->order_date->format('Y-m-d') . '-A-' . $order->id,
+                'bs_month_key'  => $bsKey,
                 'order'         => $order,
                 'debit'         => $amount,
                 'credit'        => 0,
@@ -78,20 +96,22 @@ class ClientController extends Controller
         }
 
         foreach ($payments as $payment) {
+            $bsKey = NepaliDate::monthKey($payment->payment_date);
             $events->push([
                 'type'          => 'payment',
-                'date'          => $payment->payment_date,
                 'sort_key'      => $payment->payment_date->format('Y-m-d') . '-B-' . $payment->id,
+                'bs_month_key'  => $bsKey,
                 'payment'       => $payment,
                 'debit'         => 0,
                 'credit'        => $payment->amount,
             ]);
         }
 
-        // Sort: by date, orders before payments on the same day (A before B in sort_key)
         $events = $events->sortBy('sort_key')->values();
 
-        // Compute running balance for each event
+        // ── Compute running balance across ALL events ─────────
+        // Even when filtering, we need the opening balance before the
+        // filtered month so the running column stays correct.
         $running = 0;
         $events = $events->map(function ($event) use (&$running) {
             $running += $event['debit'] - $event['credit'];
@@ -99,10 +119,27 @@ class ClientController extends Controller
             return $event;
         });
 
+        // Opening balance = running balance of the last event BEFORE the filter month
+        $openingBalance = 0;
+        $filteredEvents = $events;
+        if ($filterMonth) {
+            $before = $events->filter(fn ($e) => $e['bs_month_key'] < $filterMonth);
+            $openingBalance = $before->last()['running_balance'] ?? 0;
+            $filteredEvents = $events->filter(fn ($e) => $e['bs_month_key'] === $filterMonth)->values();
+
+            // Filtered pieces and billed totals for the month
+            $monthBilled = $filteredEvents->sum('debit');
+            $monthPaid   = $filteredEvents->sum('credit');
+            $monthPieces = $filteredEvents
+                ->where('type', 'order')
+                ->sum(fn ($e) => $e['order']->quantity);
+        }
+
         return view('clients.show', compact(
-            'client', 'orders', 'payments', 'events',
-            'totalBilled', 'totalPaid', 'netBalance'
-        ));
+            'client', 'orders', 'payments', 'events', 'filteredEvents',
+            'totalBilled', 'totalPaid', 'netBalance', 'totalPieces',
+            'bsMonthOptions', 'filterMonth', 'openingBalance',
+        ) + ($filterMonth ? compact('monthBilled', 'monthPaid', 'monthPieces') : []));
     }
 
     public function edit(Client $client): View
