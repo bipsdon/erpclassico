@@ -27,6 +27,7 @@ class Order extends Model
         'delivery_date',
         'priority',
         'stage',
+        'design_subphase',
         'pipeline',
         'status',
         'details',
@@ -170,6 +171,18 @@ class Order extends Model
             'ready'     => 'Ready for Delivery',
             'delivered' => 'Delivered',
             default     => ucfirst($this->stage),
+        };
+    }
+
+    /**
+     * Human-readable design sub-phase label (only meaningful while stage = design).
+     */
+    public function getDesignSubphaseLabelAttribute(): string
+    {
+        return match ($this->design_subphase) {
+            'confirmation' => 'Awaiting Confirmation',
+            'print_files'  => 'Print Files',
+            default        => '',
         };
     }
 
@@ -383,6 +396,11 @@ class Order extends Model
     protected static function booted(): void
     {
         static::creating(function (Order $order) {
+            // New orders always enter design at the confirmation sub-phase.
+            if ($order->stage === 'design' && empty($order->design_subphase)) {
+                $order->design_subphase = 'confirmation';
+            }
+
             if (empty($order->order_number)) {
                 // Lock the last order row for this prefix so concurrent inserts
                 // wait in line instead of racing to read the same sequence number.

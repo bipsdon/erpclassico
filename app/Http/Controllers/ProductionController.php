@@ -62,6 +62,39 @@ class ProductionController extends Controller
             return back()->with('error', 'This order is not currently in the ' . ucfirst($department) . ' stage.');
         }
 
+        // ── Design has two sub-phases ─────────────────────────
+        // confirmation → print_files → (then) stage advances to print.
+        // When the designer completes the FIRST sub-phase, we only advance
+        // the sub-phase — the order stays in design until print files are done.
+        if ($department === 'design' && $order->design_subphase === 'confirmation') {
+            $ref = $order->whatsapp_order_id ?? $order->order_number;
+
+            DB::transaction(function () use ($order) {
+                $fromStatus = $order->status;
+
+                $order->update(['design_subphase' => 'print_files']);
+
+                OrderStageLog::create([
+                    'order_id'    => $order->id,
+                    'from_stage'  => 'design',
+                    'to_stage'    => 'design',
+                    'from_status' => $fromStatus,
+                    'to_status'   => $fromStatus,
+                    'changed_by'  => auth()->id(),
+                    'notes'       => 'Design confirmed — now awaiting print files. '
+                                  . '(Design sub-phase: confirmation → print files)',
+                ]);
+            });
+
+            return back()->with('success',
+                "Order {$ref} — design confirmed. Next step: prepare print files, "
+                . "then mark Print Files Done to send it to Printing."
+            );
+        }
+
+        // If we get here for design, design_subphase is 'print_files' (or null
+        // for legacy rows) → run the FULL completion which advances to print.
+
         $nextStage = $order->nextStage($department);
 
         if ($nextStage === null) {
@@ -94,7 +127,9 @@ class ProductionController extends Controller
                 'from_status' => $fromStatus,
                 'to_status'   => $nextStage === 'ready' ? 'completed' : 'in_progress',
                 'changed_by'  => auth()->id(),
-                'notes'       => ucfirst($department) . ' stage completed.',
+                'notes'       => $department === 'design'
+                    ? 'Print files done — design stage completed.'
+                    : ucfirst($department) . ' stage completed.',
             ]);
 
             $this->notifyNextStage($order, $department, $nextStage);

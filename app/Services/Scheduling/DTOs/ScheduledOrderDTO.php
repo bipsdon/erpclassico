@@ -42,6 +42,8 @@ final class ScheduledOrderDTO
         public readonly int     $attachmentsCount = 0,
         public readonly bool    $hasNotes = false,
         public readonly bool    $hasDetails = false,
+        // Design sub-phase (confirmation | print_files) — only for design dept
+        public readonly ?string $designSubphase = null,
     ) {}
 
     public static function fromOrder(
@@ -82,6 +84,7 @@ final class ScheduledOrderDTO
             attachmentsCount:   (int) ($order->attachments_count ?? $order->attachments->count()),
             hasNotes:           ! empty($order->notes),
             hasDetails:         ! empty($order->details),
+            designSubphase:     $department === 'design' ? $order->design_subphase : null,
         );
     }
 
@@ -144,6 +147,28 @@ final class ScheduledOrderDTO
     public function isMissingBrief(): bool
     {
         return $this->attachmentsCount === 0 && ! $this->hasDetails;
+    }
+
+    /**
+     * Design sub-phase display label.
+     */
+    public function designSubphaseLabel(): string
+    {
+        return match ($this->designSubphase) {
+            'confirmation' => 'Awaiting Confirmation',
+            'print_files'  => 'Print Files',
+            default        => '',
+        };
+    }
+
+    /**
+     * What the "done" button means for this design order right now.
+     */
+    public function designDoneButtonLabel(): string
+    {
+        return $this->designSubphase === 'print_files'
+            ? 'Print Files Done'
+            : 'Confirmation Done';
     }
 
     /**

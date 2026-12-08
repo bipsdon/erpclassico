@@ -334,6 +334,12 @@
 
                         <td class="text-center">
                             <span class="badge bg-secondary">{{ $order->stage_label }}</span>
+                            @if($order->stage === 'design' && $order->design_subphase)
+                                <span class="badge {{ $order->design_subphase === 'print_files' ? 'bg-primary' : 'bg-warning text-dark' }}"
+                                      style="font-size:.62rem">
+                                    {{ $order->design_subphase_label }}
+                                </span>
+                            @endif
                         </td>
 
                         <td class="text-center">

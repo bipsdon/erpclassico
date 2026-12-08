@@ -103,6 +103,12 @@
                     <div class="col-6 col-sm-3 text-sm-center">
                         <div class="text-muted small mb-1">Stage</div>
                         <span class="badge bg-secondary fs-6">{{ $order->stage_label }}</span>
+                        @if($order->stage === 'design' && $order->design_subphase)
+                            <span class="badge {{ $order->design_subphase === 'print_files' ? 'bg-primary' : 'bg-warning text-dark' }}"
+                                  style="font-size:.7rem">
+                                {{ $order->design_subphase_label }}
+                            </span>
+                        @endif
                     </div>
 
                     <div class="col-6 col-sm-3 text-sm-end">
@@ -323,6 +329,24 @@
                                   class="{{ $now ? 'text-primary' : ($done ? 'text-success' : 'text-muted') }}">
                                 {{ $step['label'] }}
                             </span>
+
+                            {{-- Design sub-phase dots under the Design step --}}
+                            @if($step['key'] === 'design')
+                                <div class="d-flex gap-1 mt-1">
+                                    @php
+                                        $subDone1 = $done || ($now && $order->design_subphase === 'print_files');
+                                        $subNow1  = $now && $order->design_subphase === 'confirmation';
+                                        $subDone2 = $done;
+                                        $subNow2  = $now && $order->design_subphase === 'print_files';
+                                    @endphp
+                                    <span class="rounded-circle d-inline-block"
+                                          style="width:8px;height:8px;{{ $subDone1 || $subNow1 ? 'background:#0d6efd' : 'background:#dee2e6' }}"
+                                          title="Confirmation phase"></span>
+                                    <span class="rounded-circle d-inline-block"
+                                          style="width:8px;height:8px;{{ $subDone2 || $subNow2 ? 'background:#0d6efd' : 'background:#dee2e6' }}"
+                                          title="Print files phase"></span>
+                                </div>
+                            @endif
                         </div>
                     @endforeach
                 </div>
@@ -487,6 +511,13 @@
                         <div class="d-flex justify-content-between align-items-start gap-2">
                             <div>
                                 <span class="fw-semibold" style="font-size:.875rem">{{ $label }}</span>
+                                @if($isActive && $dept === 'design' && $order->design_subphase)
+                                    <span class="badge ms-1 {{ $order->design_subphase === 'print_files' ? 'bg-primary' : 'bg-warning text-dark' }}"
+                                          style="font-size:.65rem">
+                                        <i class="bi {{ $order->design_subphase === 'print_files' ? 'bi-file-earmark-image' : 'bi-hourglass-split' }} me-1"></i>
+                                        {{ $order->design_subphase_label }}
+                                    </span>
+                                @endif
                             </div>
                             <div class="text-end">
                                 @if($slot && $slot->completed_at)
@@ -528,8 +559,13 @@
                                       action="{{ route('production.complete', [$dept, $order->id]) }}"
                                       onsubmit="return confirm('Mark {{ $label }} as complete for this order?')">
                                     @csrf @method('PATCH')
-                                    <button class="btn btn-sm btn-success">
-                                        <i class="bi bi-check2 me-1"></i>Mark Complete
+                                    <button class="btn btn-sm {{ $dept === 'design' && $order->design_subphase === 'confirmation' ? 'btn-warning' : 'btn-success' }}">
+                                        <i class="bi bi-check2 me-1"></i>
+                                        @if($dept === 'design')
+                                            {{ $order->design_subphase === 'print_files' ? 'Print Files Done' : 'Confirmation Done' }}
+                                        @else
+                                            Mark Complete
+                                        @endif
                                     </button>
                                 </form>
                             </div>

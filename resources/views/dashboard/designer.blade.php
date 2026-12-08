@@ -714,7 +714,7 @@ body.role-designer #main-content { background: #f0f0ff; }
                         <button type="submit"
                                 class="ds-hero-btn"
                                 style="background:rgba(255,255,255,.3);font-size:.85rem;padding:.5rem 1.1rem">
-                            <i class="bi bi-check2-all me-1"></i>Mark Done
+                            <i class="bi bi-check2-all me-1"></i>{{ $next->department === 'design' ? $next->designDoneButtonLabel() : 'Mark Done' }}
                         </button>
                     </form>
                 </div>
@@ -810,7 +810,7 @@ body.role-designer #main-content { background: #f0f0ff; }
                             @csrf @method('PATCH')
                             <button type="submit" class="ds-btn-done" title="Mark as done">
                                 <i class="bi bi-check2-all"></i>
-                                <span class="d-none d-sm-inline">Done</span>
+                                <span class="d-none d-sm-inline">{{ $order->designDoneButtonLabel() }}</span>
                             </button>
                         </form>
 
@@ -838,6 +838,13 @@ body.role-designer #main-content { background: #f0f0ff; }
                         @endif
                         @if($order->orderStatus === 'in_progress')
                             <span class="ds-chip ds-chip-blue"><i class="bi bi-play-fill"></i> Active</span>
+                        @endif
+                        @if($order->designSubphase)
+                            <span class="ds-chip {{ $order->designSubphase === 'print_files' ? 'ds-chip-blue' : 'ds-chip-amber' }}"
+                                  title="Design sub-phase">
+                                <i class="bi {{ $order->designSubphase === 'print_files' ? 'bi-file-earmark-image' : 'bi-hourglass-split' }}"></i>
+                                {{ $order->designSubphaseLabel() }}
+                            </span>
                         @endif
                         <i class="bi bi-chevron-down ds-chevron ms-1"></i>
                     </div>
