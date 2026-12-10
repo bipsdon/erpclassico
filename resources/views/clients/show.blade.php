@@ -33,11 +33,13 @@
         <i class="bi bi-pencil me-1"></i>Edit Client
     </a>
     <div class="ms-auto d-flex gap-2 flex-wrap">
-        <a href="{{ route('clients.export.xlsx', $client) }}" class="btn btn-sm btn-outline-success">
-            <i class="bi bi-file-earmark-spreadsheet me-1"></i>XLSX
+        <a href="{{ route('clients.export.xlsx', $client) }}{{ $period ? '?' . http_build_query(['period' => $period['mode'], 'month' => $filterMonth, 'quarter' => $filterQuarter, 'from' => $filterFrom, 'to' => $filterTo]) : '' }}"
+           class="btn btn-sm btn-outline-success">
+            <i class="bi bi-file-earmark-spreadsheet me-1"></i>XLSX{{ $period ? ' (filtered)' : '' }}
         </a>
-        <a href="{{ route('clients.export.pdf', $client) }}" class="btn btn-sm btn-outline-danger">
-            <i class="bi bi-file-earmark-pdf me-1"></i>PDF
+        <a href="{{ route('clients.export.pdf', $client) }}{{ $period ? '?' . http_build_query(['period' => $period['mode'], 'month' => $filterMonth, 'quarter' => $filterQuarter, 'from' => $filterFrom, 'to' => $filterTo]) : '' }}"
+           class="btn btn-sm btn-outline-danger">
+            <i class="bi bi-file-earmark-pdf me-1"></i>PDF{{ $period ? ' (filtered)' : '' }}
         </a>
         <button onclick="window.print()" class="btn btn-sm btn-outline-dark">
             <i class="bi bi-printer me-1"></i>Print
@@ -121,54 +123,99 @@
 {{-- ── LEFT: Ledger ─────────────────────────────────────── --}}
 <div class="col-12 col-xl-8">
 
-    {{-- Month filter ------------------------------------------------}}
-    @if($bsMonthOptions->count() > 1)
+    {{-- Period filter panel --}}
     <div class="card border-0 shadow-sm mb-3 no-print">
         <div class="card-body py-2">
-            <form method="GET" action="{{ route('clients.show', $client) }}" class="d-flex align-items-center gap-2 flex-wrap">
-                <i class="bi bi-funnel text-primary"></i>
-                <span class="fw-semibold small">Filter by BS Month:</span>
-                <select name="month" class="form-select form-select-sm" style="width:auto"
-                        onchange="this.form.submit()">
-                    <option value="">— All months —</option>
-                    @foreach($bsMonthOptions as $key => $label)
-                        <option value="{{ $key }}" {{ $filterMonth === $key ? 'selected' : '' }}>
-                            {{ $label }}
-                        </option>
-                    @endforeach
-                </select>
-                @if($filterMonth)
-                    <a href="{{ route('clients.show', $client) }}" class="btn btn-sm btn-outline-secondary">
-                        <i class="bi bi-x"></i> Clear
-                    </a>
-                @endif
+            <form method="GET" action="{{ route('clients.show', $client) }}" id="period-filter">
+                <div class="d-flex align-items-center gap-2 flex-wrap">
 
-                {{-- Month summary chips when filtered --}}
-                @if($filterMonth)
-                    <div class="ms-auto d-flex gap-2 flex-wrap">
-                        <span class="badge bg-primary">{{ number_format($monthPieces) }} pcs</span>
-                        <span class="badge bg-secondary">Rs. {{ number_format($monthBilled, 2) }} billed</span>
-                        <span class="badge bg-success">Rs. {{ number_format($monthPaid, 2) }} paid</span>
-                        @php $ob = $openingBalance; @endphp
-                        <span class="badge {{ $ob < 0 ? 'bg-success' : ($ob > 0 ? 'bg-danger' : 'bg-secondary') }}">
-                            Opening: Rs. {{ number_format(abs($ob), 2) }}{{ $ob < 0 ? ' CR' : '' }}
-                        </span>
+                    <i class="bi bi-funnel text-primary"></i>
+
+                    {{-- Mode pills --}}
+                    <div class="btn-group btn-group-sm" role="group" id="period-mode-group">
+                        <input type="radio" class="btn-check" name="period" value="all" id="pm-all"
+                               autocomplete="off" {{ $periodMode === 'all' ? 'checked' : '' }}>
+                        <label class="btn btn-outline-secondary" for="pm-all">All Time</label>
+
+                        <input type="radio" class="btn-check" name="period" value="month" id="pm-month"
+                               autocomplete="off" {{ $periodMode === 'month' ? 'checked' : '' }}>
+                        <label class="btn btn-outline-secondary" for="pm-month">BS Month</label>
+
+                        <input type="radio" class="btn-check" name="period" value="quarter" id="pm-quarter"
+                               autocomplete="off" {{ $periodMode === 'quarter' ? 'checked' : '' }}>
+                        <label class="btn btn-outline-secondary" for="pm-quarter">Quarter</label>
+
+                        <input type="radio" class="btn-check" name="period" value="range" id="pm-range"
+                               autocomplete="off" {{ $periodMode === 'range' ? 'checked' : '' }}>
+                        <label class="btn btn-outline-secondary" for="pm-range">Date Range</label>
                     </div>
-                @endif
+
+                    {{-- BS month input --}}
+                    <select name="month" class="form-select form-select-sm" id="inp-month" style="width:auto"
+                            {{ $periodMode !== 'month' ? 'disabled' : '' }}>
+                        @foreach($bsMonthOptions as $key => $label)
+                            <option value="{{ $key }}" {{ $filterMonth === $key ? 'selected' : '' }}>{{ $label }}</option>
+                        @endforeach
+                    </select>
+
+                    {{-- Quarter input --}}
+                    <select name="quarter" class="form-select form-select-sm" id="inp-quarter" style="width:auto"
+                            {{ $periodMode !== 'quarter' ? 'disabled' : '' }}>
+                        @foreach($quarterOptions as $key => $label)
+                            <option value="{{ $key }}" {{ $filterQuarter === $key ? 'selected' : '' }}>{{ $label }}</option>
+                        @endforeach
+                    </select>
+
+                    {{-- Date range input --}}
+                    <div class="d-flex gap-1 align-items-center {{ $periodMode !== 'range' ? 'd-none' : '' }}" id="inp-range">
+                        <input type="date" name="from" class="form-control form-control-sm"
+                               value="{{ $filterFrom ?? now()->startOfMonth()->toDateString() }}"
+                               {{ $periodMode !== 'range' ? 'disabled' : '' }}>
+                        <span class="text-muted small">to</span>
+                        <input type="date" name="to" class="form-control form-control-sm"
+                               value="{{ $filterTo ?? now()->toDateString() }}"
+                               {{ $periodMode !== 'range' ? 'disabled' : '' }}>
+                    </div>
+
+                    <button type="submit" class="btn btn-sm btn-primary">
+                        <i class="bi bi-search me-1"></i>Apply
+                    </button>
+
+                    @if($period)
+                        <a href="{{ route('clients.show', $client) }}" class="btn btn-sm btn-outline-secondary">
+                            <i class="bi bi-x"></i> Clear
+                        </a>
+                    @endif
+                </div>
             </form>
+
+            {{-- Period summary chips when filtered --}}
+            @if($period)
+                <div class="d-flex gap-2 flex-wrap mt-2 align-items-center">
+                    <span class="badge bg-dark">
+                        <i class="bi bi-calendar3 me-1"></i>{{ $period['label'] }}
+                        ({{ \Carbon\Carbon::parse($period['start'])->format('d M Y') }} – {{ \Carbon\Carbon::parse($period['end'])->format('d M Y') }})
+                    </span>
+                    <span class="badge bg-primary">{{ number_format($periodPieces) }} pcs</span>
+                    <span class="badge bg-secondary">Rs. {{ number_format($periodBilled, 2) }} billed</span>
+                    <span class="badge bg-success">Rs. {{ number_format($periodPaid, 2) }} paid</span>
+                    <span class="badge {{ $openingBalance < 0 ? 'bg-success' : ($openingBalance > 0 ? 'bg-danger' : 'bg-secondary') }}">
+                        Opening: Rs. {{ number_format(abs($openingBalance), 2) }}{{ $openingBalance < 0 ? ' CR' : '' }}
+                    </span>
+                </div>
+            @endif
         </div>
     </div>
-    @endif
 
     <div class="card border-0 shadow-sm mb-4">
         <div class="card-header bg-white py-3 fw-semibold d-flex align-items-center justify-content-between">
             <span>
                 <i class="bi bi-journal-text me-2 text-primary"></i>Account Statement
-                @if($filterMonth)
-                    <span class="badge bg-primary ms-2">{{ $bsMonthOptions[$filterMonth] ?? $filterMonth }}</span>
+                @if($period)
+                    <span class="badge bg-primary ms-2">{{ $period['label'] }}</span>
                 @endif
             </span>
-            @if($filterMonth)
+            @if($period)
                 <small class="text-muted fw-normal">
                     Opening balance: <span class="{{ $openingBalance < 0 ? 'bal-credit' : ($openingBalance > 0 ? 'bal-due' : 'bal-zero') }}">
                         @if($openingBalance < 0)(Rs. {{ number_format(abs($openingBalance), 2) }})
@@ -286,7 +333,7 @@
                     @empty
                         <tr>
                             <td colspan="7" class="text-center text-muted py-5">
-                                No transactions {{ $filterMonth ? 'in ' . ($bsMonthOptions[$filterMonth] ?? $filterMonth) : 'yet' }}.
+                                No transactions {{ $period ? 'in ' . $period['label'] : 'yet' }}.
                             </td>
                         </tr>
                     @endforelse
@@ -295,7 +342,7 @@
                 <tfoot class="table-light fw-semibold">
                     <tr>
                         <td colspan="2" class="text-end">
-                            {{ $filterMonth ? 'Month Totals' : 'Totals' }}
+                            {{ $period ? 'Period Totals' : 'Totals' }}
                         </td>
                         <td class="text-center">
                             {{ number_format($filteredEvents->where('type','order')->sum(fn($e)=>$e['order']->quantity)) }}
@@ -468,3 +515,31 @@
 @endforeach
 
 @endsection
+
+@push('scripts')
+<script>
+(function () {
+    const form = document.getElementById('period-filter');
+    if (!form) return;
+
+    const radios = form.querySelectorAll('input[name="period"]');
+    const inpMonth   = document.getElementById('inp-month');
+    const inpQuarter = document.getElementById('inp-quarter');
+    const inpRange   = document.getElementById('inp-range');
+
+    function syncInputs() {
+        const mode = form.querySelector('input[name="period"]:checked')?.value;
+
+        if (inpMonth)   inpMonth.disabled   = mode !== 'month';
+        if (inpQuarter) inpQuarter.disabled = mode !== 'quarter';
+        if (inpRange) {
+            inpRange.classList.toggle('d-none', mode !== 'range');
+            inpRange.querySelectorAll('input').forEach(i => i.disabled = mode !== 'range');
+        }
+    }
+
+    radios.forEach(r => r.addEventListener('change', syncInputs));
+    syncInputs();
+}());
+</script>
+@endpush

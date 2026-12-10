@@ -33,22 +33,25 @@ class ClientLedgerExport implements
     private float $netBalance;
     private int   $totalPieces;
     private int   $dataRowCount;
+    private float $openingBalance = 0.0;
+    private bool  $filtered = false;
 
-    public function __construct(private readonly Client $client)
-    {
+    public function __construct(
+        private readonly Client $client,
+        private readonly ?string $adStart = null,
+        private readonly ?string $adEnd = null,
+    ) {
         $orders   = $client->orders()->with(['bill', 'stageLogs'])->orderBy('order_date')->orderBy('id')->get();
         $payments = $client->payments()->orderBy('payment_date')->orderBy('id')->get();
 
-        $this->totalBilled  = $orders->sum(fn ($o) => optional($o->bill)->amount ?? 0);
-        $this->totalPaid    = $payments->sum('amount');
-        $this->netBalance   = $this->totalBilled - $this->totalPaid;
-        $this->totalPieces  = $orders->sum('quantity');
+        $this->filtered = $adStart !== null && $adEnd !== null;
 
         $raw = collect();
         foreach ($orders as $order) {
             $raw->push([
                 'type'     => 'order',
                 'sort_key' => $order->order_date->format('Y-m-d') . '-A-' . $order->id,
+                'date'     => $order->order_date->format('Y-m-d'),
                 'order'    => $order,
                 'debit'    => optional($order->bill)->amount ?? 0,
                 'credit'   => 0,
@@ -58,6 +61,7 @@ class ClientLedgerExport implements
             $raw->push([
                 'type'     => 'payment',
                 'sort_key' => $payment->payment_date->format('Y-m-d') . '-B-' . $payment->id,
+                'date'     => $payment->payment_date->format('Y-m-d'),
                 'payment'  => $payment,
                 'debit'    => 0,
                 'credit'   => $payment->amount,
@@ -65,19 +69,63 @@ class ClientLedgerExport implements
         }
 
         $sorted  = $raw->sortBy('sort_key')->values();
+
+        // All-time totals
+        $this->totalBilled = $orders->sum(fn ($o) => optional($o->bill)->amount ?? 0);
+        $this->totalPaid   = $payments->sum('amount');
+        $this->netBalance  = $this->totalBilled - $this->totalPaid;
+        $this->totalPieces = $orders->sum('quantity');
+
+        // Running balance across all events
         $running = 0;
-        $this->events = $sorted->map(function ($event) use (&$running) {
+        $all = $sorted->map(function ($event) use (&$running) {
             $running += $event['debit'] - $event['credit'];
             $event['running_balance'] = $running;
             return $event;
         });
 
-        $this->dataRowCount = $this->events->count();
+        // Apply period filter with opening balance
+        if ($this->filtered) {
+            $before = $all->filter(fn ($e) => $e['date'] < $adStart);
+            $this->openingBalance = $before->last()['running_balance'] ?? 0;
+
+            // Period totals
+            $inRange = $all->filter(fn ($e) => $e['date'] >= $adStart && $e['date'] <= $adEnd)->values();
+            $this->totalBilled = $inRange->sum('debit');
+            $this->totalPaid   = $inRange->sum('credit');
+            $this->netBalance  = $this->totalBilled - $this->totalPaid;
+            $this->totalPieces = $inRange->where('type', 'order')->sum(fn ($e) => $e['order']->quantity);
+
+            $this->events = $inRange;
+            $this->dataRowCount = $inRange->count() + ($this->openingBalance != 0 ? 1 : 0);
+        } else {
+            $this->events = $all;
+            $this->dataRowCount = $all->count();
+        }
     }
 
     public function collection(): Collection
     {
-        $rows = $this->events->map(function ($event) {
+        $rows = collect();
+
+        // Opening balance row (only when a period filter is active and there is a carry-in)
+        if ($this->filtered && $this->openingBalance != 0) {
+            $rows->push([
+                'date'        => 'Opening',
+                'bs_date'     => '',
+                'type'        => 'Balance',
+                'avatar'      => '',
+                'description' => 'Opening balance carried in',
+                'stage'       => '',
+                'delivered'   => '',
+                'pieces'      => '',
+                'debit'       => '',
+                'credit'      => '',
+                'balance'     => $this->openingBalance,
+            ]);
+        }
+
+        $rows = $rows->merge($this->events->map(function ($event) {
             if ($event['type'] === 'order') {
                 $order  = $event['order'];
                 $runBal = $event['running_balance'];
@@ -119,9 +167,12 @@ class ClientLedgerExport implements
                     'balance'     => $runBal,
                 ];
             }
-        });
+        }));
 
         // Totals row
+        $closing = $this->events->isNotEmpty()
+            ? $this->events->last()['running_balance']
+            : $this->openingBalance;
         $rows->push([
             'date'        => '',
             'bs_date'     => '',
@@ -133,7 +184,7 @@ class ClientLedgerExport implements
             'pieces'      => $this->totalPieces,
             'debit'       => $this->totalBilled,
             'credit'      => $this->totalPaid,
-            'balance'     => $this->netBalance,
+            'balance'     => $closing,
         ]);
 
         return $rows;
@@ -179,7 +230,8 @@ class ClientLedgerExport implements
     public function properties(): array
     {
         return [
-            'title'   => $this->client->name . ' — Account Statement',
+            'title'   => $this->client->name . ' — Account Statement'
+                       . ($this->filtered ? ' (' . $this->adStart . ' to ' . $this->adEnd . ')' : ''),
             'subject' => 'Client Ledger — ' . now()->format('d M Y'),
             'creator' => config('app.name'),
         ];

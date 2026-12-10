@@ -63,55 +63,34 @@ class ClientController extends Controller
         $netBalance   = $totalBilled - $totalPaid;
         $totalPieces  = $orders->sum('quantity');
 
-        // ── Build BS month options for the filter dropdown ────
-        // Collect all unique BS months that have at least one event
-        $bsMonthKeys = collect();
-        foreach ($orders as $o) {
-            $bsMonthKeys->push(NepaliDate::monthKey($o->order_date));
-        }
-        foreach ($payments as $p) {
-            $bsMonthKeys->push(NepaliDate::monthKey($p->payment_date));
-        }
-        // Sort chronologically (the YYYY-MM key sorts correctly as a string)
-        $bsMonthOptions = $bsMonthKeys->unique()->sort()->values()
-            ->mapWithKeys(fn ($k) => [$k => NepaliDate::monthLabel($k)]);
-
-        // ── Active filter ─────────────────────────────────────
-        $filterMonth = $request->input('month'); // e.g. "2082-03"
-
-        // ── Build chronological event stream ──────────────────
+        // ── Build the full chronological event stream ──────────
         $events = collect();
 
         foreach ($orders as $order) {
-            $amount = optional($order->bill)->amount ?? 0;
-            $bsKey  = NepaliDate::monthKey($order->order_date);
             $events->push([
-                'type'          => 'order',
-                'sort_key'      => $order->order_date->format('Y-m-d') . '-A-' . $order->id,
-                'bs_month_key'  => $bsKey,
-                'order'         => $order,
-                'debit'         => $amount,
-                'credit'        => 0,
+                'type'     => 'order',
+                'sort_key' => $order->order_date->format('Y-m-d') . '-A-' . $order->id,
+                'date'     => $order->order_date->format('Y-m-d'),
+                'order'    => $order,
+                'debit'    => optional($order->bill)->amount ?? 0,
+                'credit'   => 0,
             ]);
         }
 
         foreach ($payments as $payment) {
-            $bsKey = NepaliDate::monthKey($payment->payment_date);
             $events->push([
-                'type'          => 'payment',
-                'sort_key'      => $payment->payment_date->format('Y-m-d') . '-B-' . $payment->id,
-                'bs_month_key'  => $bsKey,
-                'payment'       => $payment,
-                'debit'         => 0,
-                'credit'        => $payment->amount,
+                'type'     => 'payment',
+                'sort_key' => $payment->payment_date->format('Y-m-d') . '-B-' . $payment->id,
+                'date'     => $payment->payment_date->format('Y-m-d'),
+                'payment'  => $payment,
+                'debit'    => 0,
+                'credit'   => $payment->amount,
             ]);
         }
 
         $events = $events->sortBy('sort_key')->values();
 
-        // ── Compute running balance across ALL events ─────────
-        // Even when filtering, we need the opening balance before the
-        // filtered month so the running column stays correct.
+        // Running balance across ALL events so any filtered view stays correct
         $running = 0;
         $events = $events->map(function ($event) use (&$running) {
             $running += $event['debit'] - $event['credit'];
@@ -119,27 +98,118 @@ class ClientController extends Controller
             return $event;
         });
 
-        // Opening balance = running balance of the last event BEFORE the filter month
+        // ── Period filter ─────────────────────────────────────
+        $period = $this->resolvePeriod($request);   // null = all time
+
         $openingBalance = 0;
         $filteredEvents = $events;
-        if ($filterMonth) {
-            $before = $events->filter(fn ($e) => $e['bs_month_key'] < $filterMonth);
-            $openingBalance = $before->last()['running_balance'] ?? 0;
-            $filteredEvents = $events->filter(fn ($e) => $e['bs_month_key'] === $filterMonth)->values();
 
-            // Filtered pieces and billed totals for the month
-            $monthBilled = $filteredEvents->sum('debit');
-            $monthPaid   = $filteredEvents->sum('credit');
-            $monthPieces = $filteredEvents
-                ->where('type', 'order')
-                ->sum(fn ($e) => $e['order']->quantity);
+        if ($period !== null) {
+            $before = $events->filter(fn ($e) => $e['date'] < $period['start']);
+            $openingBalance = $before->last()['running_balance'] ?? 0;
+            $filteredEvents = $events->filter(
+                fn ($e) => $e['date'] >= $period['start'] && $e['date'] <= $period['end']
+            )->values();
         }
+
+        $periodBilled = $filteredEvents->sum('debit');
+        $periodPaid   = $filteredEvents->sum('credit');
+        $periodPieces = $filteredEvents->where('type', 'order')
+            ->sum(fn ($e) => $e['order']->quantity);
+
+        // ── Filter dropdown options ───────────────────────────
+        // BS months that have events
+        $bsMonthKeys = $events->map(fn ($e) =>
+            NepaliDate::monthKey($e['type'] === 'order' ? $e['order']->order_date : $e['payment']->payment_date)
+        )->unique()->sort()->values();
+
+        $bsMonthOptions = $bsMonthKeys->mapWithKeys(fn ($k) => [$k => NepaliDate::monthLabel($k)]);
+
+        // Fiscal quarters covering the data + current quarter
+        $quarterKeys = collect();
+        foreach ($events as $e) {
+            $d = $e['type'] === 'order' ? $e['order']->order_date : $e['payment']->payment_date;
+            $bs   = NepaliDate::toArray($d);
+            $fy   = NepaliDate::fiscalYearFor($bs['year'], $bs['month']);
+            $q    = NepaliDate::quarterFor($bs['month']);
+            $quarterKeys->push($fy . '-Q' . $q);
+        }
+        // Always include the current quarter
+        $t = NepaliDate::toArray(now());
+        $quarterKeys->push(NepaliDate::fiscalYearFor($t['year'], $t['month']) . '-Q' . NepaliDate::quarterFor($t['month']));
+
+        $quarterOptions = $quarterKeys->unique()->sort()->values()
+            ->mapWithKeys(function ($key) {
+                [$fy, $q] = explode('-Q', $key);
+                return [$key => NepaliDate::quarterLabel((int) $fy, (int) $q)];
+            });
+
+        // Active filter values for pre-selecting controls
+        $filterMonth   = $period['mode'] === 'month'   ? $period['month']   : null;
+        $filterQuarter = $period['mode'] === 'quarter' ? $period['quarter'] : null;
+        $filterFrom    = $period['mode'] === 'range'   ? $period['from']    : null;
+        $filterTo      = $period['mode'] === 'range'   ? $period['to']      : null;
+        $periodMode    = $period['mode'] ?? 'all';
 
         return view('clients.show', compact(
             'client', 'orders', 'payments', 'events', 'filteredEvents',
             'totalBilled', 'totalPaid', 'netBalance', 'totalPieces',
-            'bsMonthOptions', 'filterMonth', 'openingBalance',
-        ) + ($filterMonth ? compact('monthBilled', 'monthPaid', 'monthPieces') : []));
+            'period', 'periodMode', 'openingBalance',
+            'periodBilled', 'periodPaid', 'periodPieces',
+            'bsMonthOptions', 'quarterOptions',
+            'filterMonth', 'filterQuarter', 'filterFrom', 'filterTo',
+        ));
+    }
+
+    // ──────────────────────────────────────────────
+    // Period resolution (shared by show + exports)
+    // ──────────────────────────────────────────────
+
+    /**
+     * Resolve the request's period filter into an AD date range.
+     * Returns null for all-time, otherwise:
+     * ['mode' => month|quarter|range, 'start', 'end', 'label', + mode-specific keys]
+     */
+    private function resolvePeriod(Request $request): ?array
+    {
+        // Legacy: ?month=YYYY-MM without explicit period param
+        $mode = $request->input('period', $request->input('month') ? 'month' : 'all');
+
+        switch ($mode) {
+            case 'month':
+                $month = $request->input('month');
+                if (! $month || ! preg_match('/^\d{4}-\d{2}$/', $month)) {
+                    return null;
+                }
+                [$s, $e] = NepaliDate::bsMonthToAdRange($month);
+                return ['mode' => 'month', 'start' => $s, 'end' => $e,
+                        'label' => NepaliDate::monthLabel($month), 'month' => $month];
+
+            case 'quarter':
+                $q = $request->input('quarter');
+                if (! $q || ! preg_match('/^(\d{4})-Q([1-4])$/', $q, $m)) {
+                    return null;
+                }
+                [$s, $e] = NepaliDate::bsQuarterToAdRange((int) $m[1], (int) $m[2]);
+                return ['mode' => 'quarter', 'start' => $s, 'end' => $e,
+                        'label' => NepaliDate::quarterLabel((int) $m[1], (int) $m[2]), 'quarter' => $q];
+
+            case 'range':
+                $from = $request->input('from');
+                $to   = $request->input('to');
+                if (! $from || ! $to) {
+                    return null;
+                }
+                if ($from > $to) {
+                    [$from, $to] = [$to, $from];
+                }
+                return ['mode' => 'range', 'start' => $from, 'end' => $to,
+                        'label' => \Carbon\Carbon::parse($from)->format('d M Y') . ' – ' . \Carbon\Carbon::parse($to)->format('d M Y'),
+                        'from' => $from, 'to' => $to];
+
+            default:
+                return null;
+        }
     }
 
     public function edit(Client $client): View
@@ -190,14 +260,21 @@ class ClientController extends Controller
     // Exports
     // ──────────────────────────────────────────────
 
-    public function exportXlsx(Client $client): BinaryFileResponse
+    public function exportXlsx(Client $client, Request $request): BinaryFileResponse
     {
-        $filename = 'ledger-' . str($client->name)->slug() . '-' . now()->format('Ymd') . '.xlsx';
+        $period = $this->resolvePeriod($request);
 
-        return Excel::download(new ClientLedgerExport($client), $filename);
+        $filename = 'ledger-' . str($client->name)->slug() . '-' . now()->format('Ymd')
+            . ($period ? '-' . $period['start'] . '_' . $period['end'] : '-all')
+            . '.xlsx';
+
+        return Excel::download(
+            new ClientLedgerExport($client, $period['start'] ?? null, $period['end'] ?? null),
+            $filename
+        );
     }
 
-    public function exportPdf(Client $client): Response
+    public function exportPdf(Client $client, Request $request): Response
     {
         $orders   = $client->orders()->with(['bill', 'stageLogs'])->orderBy('order_date')->orderBy('id')->get();
         $payments = $client->payments()->orderBy('payment_date')->orderBy('id')->get();
@@ -206,12 +283,13 @@ class ClientController extends Controller
         $totalPaid   = $payments->sum('amount');
         $netBalance  = $totalBilled - $totalPaid;
 
-        // Build the same event stream as show()
+        // Full event stream with running balance
         $events = collect();
         foreach ($orders as $order) {
             $events->push([
                 'type'     => 'order',
                 'sort_key' => $order->order_date->format('Y-m-d') . '-A-' . $order->id,
+                'date'     => $order->order_date->format('Y-m-d'),
                 'order'    => $order,
                 'debit'    => optional($order->bill)->amount ?? 0,
                 'credit'   => 0,
@@ -221,6 +299,7 @@ class ClientController extends Controller
             $events->push([
                 'type'     => 'payment',
                 'sort_key' => $payment->payment_date->format('Y-m-d') . '-B-' . $payment->id,
+                'date'     => $payment->payment_date->format('Y-m-d'),
                 'payment'  => $payment,
                 'debit'    => 0,
                 'credit'   => $payment->amount,
@@ -234,11 +313,24 @@ class ClientController extends Controller
             return $event;
         });
 
+        // Apply the period filter
+        $period = $this->resolvePeriod($request);
+        $openingBalance = 0;
+        if ($period !== null) {
+            $before = $events->filter(fn ($e) => $e['date'] < $period['start']);
+            $openingBalance = $before->last()['running_balance'] ?? 0;
+            $events = $events->filter(
+                fn ($e) => $e['date'] >= $period['start'] && $e['date'] <= $period['end']
+            )->values();
+        }
+
         $pdf = Pdf::loadView('clients.ledger-pdf', compact(
-            'client', 'events', 'totalBilled', 'totalPaid', 'netBalance'
+            'client', 'events', 'totalBilled', 'totalPaid', 'netBalance', 'period', 'openingBalance'
         ))->setPaper('a4', 'landscape');
 
-        $filename = 'ledger-' . str($client->name)->slug() . '-' . now()->format('Ymd') . '.pdf';
+        $filename = 'ledger-' . str($client->name)->slug() . '-' . now()->format('Ymd')
+            . ($period ? '-' . $period['start'] . '_' . $period['end'] : '-all')
+            . '.pdf';
 
         return $pdf->download($filename);
     }

@@ -82,35 +82,63 @@
 <div class="page-header">
     <h1>{{ $client->name }} — Account Statement</h1>
     <div class="sub">
-        Generated {{ now()->format('d M Y, H:i') }}
+        @if($period)
+            Period: {{ $period['label'] }}
+            ({{ \Carbon\Carbon::parse($period['start'])->format('d M Y') }} – {{ \Carbon\Carbon::parse($period['end'])->format('d M Y') }})
+        @else
+            All-time
+        @endif
+        &nbsp;·&nbsp; Generated {{ now()->format('d M Y, H:i') }}
         @if($client->phone) &nbsp;·&nbsp; {{ $client->phone }} @endif
     </div>
 </div>
 
 {{-- ── Summary ──────────────────────────────────────────── --}}
+@php
+    if ($period) {
+        $sumBilled  = $events->sum('debit');
+        $sumPaid    = $events->sum('credit');
+        $closingBal = $events->isNotEmpty() ? $events->last()['running_balance'] : $openingBalance;
+    } else {
+        $sumBilled  = $totalBilled;
+        $sumPaid    = $totalPaid;
+        $closingBal = $netBalance;
+    }
+@endphp
 <div class="summary">
+    @if($period && $openingBalance != 0)
+        <div class="summary-box">
+            <div class="summary-inner">
+                <div class="summary-num {{ $openingBalance < 0 ? 'c-green' : 'c-red' }}">
+                    @if($openingBalance < 0)(Rs. {{ number_format(abs($openingBalance), 2) }})
+                    @else Rs. {{ number_format($openingBalance, 2) }} @endif
+                </div>
+                <div class="summary-lbl">Opening Balance</div>
+            </div>
+        </div>
+    @endif
     <div class="summary-box">
         <div class="summary-inner">
-            <div class="summary-num c-blue">Rs. {{ number_format($totalBilled, 2) }}</div>
-            <div class="summary-lbl">Total Billed</div>
+            <div class="summary-num c-blue">Rs. {{ number_format($sumBilled, 2) }}</div>
+            <div class="summary-lbl">{{ $period ? 'Period Billed' : 'Total Billed' }}</div>
         </div>
     </div>
     <div class="summary-box">
         <div class="summary-inner">
-            <div class="summary-num c-green">Rs. {{ number_format($totalPaid, 2) }}</div>
-            <div class="summary-lbl">Total Paid</div>
+            <div class="summary-num c-green">Rs. {{ number_format($sumPaid, 2) }}</div>
+            <div class="summary-lbl">{{ $period ? 'Period Collected' : 'Total Paid' }}</div>
         </div>
     </div>
     <div class="summary-box">
         <div class="summary-inner">
-            @if($netBalance < 0)
-                <div class="summary-num c-green">(Rs. {{ number_format(abs($netBalance), 2) }})</div>
+            @if($closingBal < 0)
+                <div class="summary-num c-green">(Rs. {{ number_format(abs($closingBal), 2) }})</div>
                 <div class="summary-lbl">In Credit</div>
-            @elseif($netBalance == 0)
+            @elseif($closingBal == 0)
                 <div class="summary-num c-grey">Rs. 0.00</div>
                 <div class="summary-lbl">Settled</div>
             @else
-                <div class="summary-num c-red">Rs. {{ number_format($netBalance, 2) }}</div>
+                <div class="summary-num c-red">Rs. {{ number_format($closingBal, 2) }}</div>
                 <div class="summary-lbl">Outstanding</div>
             @endif
         </div>
@@ -134,6 +162,20 @@
         </tr>
     </thead>
     <tbody>
+        @if($period && $openingBalance != 0)
+            <tr class="row-order" style="background:#f5f5ff">
+                <td>Opening</td>
+                <td></td>
+                <td><em>Opening balance carried in from previous period</em></td>
+                <td class="c">—</td>
+                <td class="r">—</td>
+                <td class="r">—</td>
+                <td class="r {{ $openingBalance < 0 ? 'bal-credit' : 'bal-due' }}">
+                    @if($openingBalance < 0)({{ number_format(abs($openingBalance), 2) }})
+                    @else {{ number_format($openingBalance, 2) }} @endif
+                </td>
+            </tr>
+        @endif
         @foreach($events as $event)
             @if($event['type'] === 'order')
                 @php
@@ -217,11 +259,11 @@
         <tr class="totals">
             <td colspan="3" style="text-align:right">Totals</td>
             <td class="c">{{ $events->where('type','order')->sum(fn($e) => $e['order']->quantity) }}</td>
-            <td class="r">{{ number_format($totalBilled, 2) }}</td>
-            <td class="r c-green">{{ number_format($totalPaid, 2) }}</td>
-            <td class="r {{ $netBalance < 0 ? 'bal-credit' : ($netBalance > 0 ? 'bal-due' : 'bal-zero') }}">
-                @if($netBalance < 0)({{ number_format(abs($netBalance), 2) }}) CR
-                @else {{ number_format($netBalance, 2) }} @endif
+            <td class="r">{{ number_format($sumBilled, 2) }}</td>
+            <td class="r c-green">{{ number_format($sumPaid, 2) }}</td>
+            <td class="r {{ $closingBal < 0 ? 'bal-credit' : ($closingBal > 0 ? 'bal-due' : 'bal-zero') }}">
+                @if($closingBal < 0)({{ number_format(abs($closingBal), 2) }}) CR
+                @else {{ number_format($closingBal, 2) }} @endif
             </td>
         </tr>
     </tfoot>
