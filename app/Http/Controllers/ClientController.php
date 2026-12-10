@@ -145,11 +145,11 @@ class ClientController extends Controller
             });
 
         // Active filter values for pre-selecting controls
-        $filterMonth   = $period['mode'] === 'month'   ? $period['month']   : null;
-        $filterQuarter = $period['mode'] === 'quarter' ? $period['quarter'] : null;
-        $filterFrom    = $period['mode'] === 'range'   ? $period['from']    : null;
-        $filterTo      = $period['mode'] === 'range'   ? $period['to']      : null;
-        $periodMode    = $period['mode'] ?? 'all';
+        $filterMonth   = $period !== null && $period['mode'] === 'month'   ? $period['month']   : null;
+        $filterQuarter = $period !== null && $period['mode'] === 'quarter' ? $period['quarter'] : null;
+        $filterFrom    = $period !== null && $period['mode'] === 'range'   ? $period['from']    : null;
+        $filterTo      = $period !== null && $period['mode'] === 'range'   ? $period['to']      : null;
+        $periodMode    = $period !== null ? ($period['mode'] ?? 'all') : 'all';
 
         return view('clients.show', compact(
             'client', 'orders', 'payments', 'events', 'filteredEvents',
